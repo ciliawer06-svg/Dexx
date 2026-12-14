@@ -1180,45 +1180,55 @@ end
 -- ===== Render =====
 local renderFrame = 0
 
--- ===== Bullet Speed Patch =====
-local BulletPatch = {enabled = false, speed = 3000}
+-- ===== Bullet Speed Patch (fixed) =====
+local BulletPatch = {enabled = false, speed = 3000, remoteNames = {}}
 local BULLET_PRESETS = {500, 1000, 3000, 5000, 10000}
-local hookedRemotes = {}
-local function patchRemote(remote)
-    if hookedRemotes[remote] then return end
-    hookedRemotes[remote] = true
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-        local method = getnamecallmethod()
-        if self == remote and (method == "FireServer" or method == "InvokeServer") and BulletPatch.enabled then
-            local args = {...}
-            for i, a in ipairs(args) do
-                if type(a) == "number" and a > 0 and a < 500 then
-                    args[i] = BulletPatch.speed
-                elseif type(a) == "table" then
-                    for k, v in pairs(a) do
-                        if type(v) == "number" and v > 0 and v < 500 then
-                            a[k] = BulletPatch.speed
-                        end
-                    end
+
+-- Имена remote'ов, которые надо патчить. Пусто = все FireServer/InvokeServer.
+local BULLET_REMOTE_HINTS = {"bullet", "shoot", "fire", "gun"}
+
+local function isBulletRemote(name)
+    if #BULLET_REMOTE_HINTS == 0 then return true end
+    local lower = name:lower()
+    for _, hint in ipairs(BULLET_REMOTE_HINTS) do
+        if lower:find(hint, 1, true) then return true end
+    end
+    return false
+end
+
+-- ОДИН хук. Ранний выход, если патч выключен.
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    if not BulletPatch.enabled then
+        return oldNamecall(self, ...)
+    end
+    local method = getnamecallmethod()
+    if method ~= "FireServer" and method ~= "InvokeServer" then
+        return oldNamecall(self, ...)
+    end
+    if not (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
+        return oldNamecall(self, ...)
+    end
+    if not isBulletRemote(self.Name) then
+        return oldNamecall(self, ...)
+    end
+    local args = {...}
+    for i = 1, #args do
+        local a = args[i]
+        if type(a) == "number" and a > 0 and a < 500 then
+            args[i] = BulletPatch.speed
+        elseif type(a) == "table" then
+            for k, v in pairs(a) do
+                if type(v) == "number" and v > 0 and v < 500 then
+                    a[k] = BulletPatch.speed
                 end
             end
-            return oldNamecall(self, table.unpack(args))
         end
-        return oldNamecall(self, ...)
-    end)
-end
-for _, v in ipairs(game:GetDescendants()) do
-    if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-        pcall(patchRemote, v)
     end
-end
-game.DescendantAdded:Connect(function(v)
-    if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-        task.defer(pcall, patchRemote, v)
-    end
+    return oldNamecall(self, table.unpack(args))
 end)
 -- ===== /Bullet Speed Patch =====
+
 
 local hideBodyClock = 0
 local antiFogClock = 0
@@ -1821,6 +1831,98 @@ makeButton(stS, "Unload", function()
 end)
 
 selectTab("Visuals")
+
+
+-- ===== TWKS WATERMARK =====
+-- Центрированный watermark сверху + счётчик игроков чуть ниже (без LocalPlayer)
+local WM = {
+    text = "TWKS",
+    sub  = "cloud",
+    color = Color3.fromRGB(255,255,255),
+    subColor = Color3.fromRGB(160,160,160),
+    accent = Color3.fromRGB(0,200,255),
+    showCounter = true,
+}
+
+local function wmBuild()
+    local holder = Instance.new("Frame")
+    holder.Name = "TWKS_Watermark"
+    holder.Parent = Gui
+    holder.AnchorPoint = Vector2.new(0.5, 0)
+    holder.Position = UDim2.new(0.5, 0, 0, 6)
+    holder.Size = UDim2.new(0, 260, 0, 52)
+    holder.BackgroundTransparency = 1
+    holder.ZIndex = 999
+
+    local layout = Instance.new("UIListLayout")
+    layout.Parent = holder
+    layout.FillDirection = Enum.FillDirection.Vertical
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 2)
+
+    local main = Instance.new("TextLabel")
+    main.Parent = holder
+    main.LayoutOrder = 1
+    main.BackgroundTransparency = 1
+    main.Size = UDim2.new(1, 0, 0, 26)
+    main.Font = Enum.Font.GothamBold
+    main.TextSize = 22
+    main.TextColor3 = WM.color
+    main.TextStrokeTransparency = 0.6
+    main.TextStrokeColor3 = Color3.new(0,0,0)
+    main.Text = WM.text
+    main.ZIndex = 1000
+
+    local sub = Instance.new("TextLabel")
+    sub.Parent = holder
+    sub.LayoutOrder = 2
+    sub.BackgroundTransparency = 1
+    sub.Size = UDim2.new(1, 0, 0, 14)
+    sub.Font = Enum.Font.Gotham
+    sub.TextSize = 11
+    sub.TextColor3 = WM.subColor
+    sub.Text = WM.sub
+    sub.ZIndex = 1000
+
+    local counter = Instance.new("TextLabel")
+    counter.Parent = holder
+    counter.LayoutOrder = 3
+    counter.BackgroundTransparency = 1
+    counter.Size = UDim2.new(1, 0, 0, 16)
+    counter.Font = Enum.Font.Gotham
+    counter.TextSize = 12
+    counter.TextColor3 = WM.accent
+    counter.TextStrokeTransparency = 0.7
+    counter.Text = "Players: 0"
+    counter.ZIndex = 1000
+    counter.Visible = WM.showCounter
+
+    local function refresh()
+        if not counter or not counter.Parent then return end
+        local n = 0
+        local lp = Players.LocalPlayer
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp then n = n + 1 end
+        end
+        counter.Text = "Players: " .. tostring(n)
+    end
+
+    refresh()
+    keepConnection(Players.PlayerAdded:Connect(function() task.defer(refresh) end))
+    keepConnection(Players.PlayerRemoving:Connect(function() task.defer(refresh) end))
+
+    return holder, counter, refresh
+end
+
+local wmHolder, wmCounter, wmRefresh = wmBuild()
+task.spawn(function()
+    while wmHolder and wmHolder.Parent do
+        task.wait(1)
+        if wmRefresh then pcall(wmRefresh) end
+    end
+end)
+-- ===== /TWKS WATERMARK =====
 
 local drag, dS, sP
 TopBar.InputBegan:Connect(function(i)
