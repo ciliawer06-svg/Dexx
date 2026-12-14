@@ -1833,96 +1833,375 @@ end)
 selectTab("Visuals")
 
 
--- ===== TWKS WATERMARK =====
--- Центрированный watermark сверху + счётчик игроков чуть ниже (без LocalPlayer)
-local WM = {
-    text = "TWKS",
-    sub  = "cloud",
-    color = Color3.fromRGB(255,255,255),
-    subColor = Color3.fromRGB(160,160,160),
-    accent = Color3.fromRGB(0,200,255),
-    showCounter = true,
-}
 
-local function wmBuild()
-    local holder = Instance.new("Frame")
-    holder.Name = "TWKS_Watermark"
-    holder.Parent = Gui
-    holder.AnchorPoint = Vector2.new(0.5, 0)
-    holder.Position = UDim2.new(0.5, 0, 0, 6)
-    holder.Size = UDim2.new(0, 260, 0, 52)
-    holder.BackgroundTransparency = 1
-    holder.ZIndex = 999
 
-    local layout = Instance.new("UIListLayout")
-    layout.Parent = holder
-    layout.FillDirection = Enum.FillDirection.Vertical
-    layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Padding = UDim.new(0, 2)
 
-    local main = Instance.new("TextLabel")
-    main.Parent = holder
-    main.LayoutOrder = 1
-    main.BackgroundTransparency = 1
-    main.Size = UDim2.new(1, 0, 0, 26)
-    main.Font = Enum.Font.GothamBold
-    main.TextSize = 22
-    main.TextColor3 = WM.color
-    main.TextStrokeTransparency = 0.6
-    main.TextStrokeColor3 = Color3.new(0,0,0)
-    main.Text = WM.text
-    main.ZIndex = 1000
 
-    local sub = Instance.new("TextLabel")
-    sub.Parent = holder
-    sub.LayoutOrder = 2
-    sub.BackgroundTransparency = 1
-    sub.Size = UDim2.new(1, 0, 0, 14)
-    sub.Font = Enum.Font.Gotham
-    sub.TextSize = 11
-    sub.TextColor3 = WM.subColor
-    sub.Text = WM.sub
-    sub.ZIndex = 1000
 
-    local counter = Instance.new("TextLabel")
-    counter.Parent = holder
-    counter.LayoutOrder = 3
-    counter.BackgroundTransparency = 1
-    counter.Size = UDim2.new(1, 0, 0, 16)
-    counter.Font = Enum.Font.Gotham
-    counter.TextSize = 12
-    counter.TextColor3 = WM.accent
-    counter.TextStrokeTransparency = 0.7
-    counter.Text = "Players: 0"
-    counter.ZIndex = 1000
-    counter.Visible = WM.showCounter
-
-    local function refresh()
-        if not counter or not counter.Parent then return end
-        local n = 0
-        local lp = Players.LocalPlayer
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= lp then n = n + 1 end
-        end
-        counter.Text = "Players: " .. tostring(n)
-    end
-
-    refresh()
-    keepConnection(Players.PlayerAdded:Connect(function() task.defer(refresh) end))
-    keepConnection(Players.PlayerRemoving:Connect(function() task.defer(refresh) end))
-
-    return holder, counter, refresh
+-- ===== TWKS WATERMARK V3 =====
+-- Удаляем старые версии, если остались
+for _, n in ipairs({"TWKS_Watermark", "TWKS_PlayerCounter"}) do
+    local old = Gui:FindFirstChild(n)
+    if old then old:Destroy() end
 end
 
-local wmHolder, wmCounter, wmRefresh = wmBuild()
-task.spawn(function()
-    while wmHolder and wmHolder.Parent do
-        task.wait(1)
-        if wmRefresh then pcall(wmRefresh) end
+local function buildWatermarkV3()
+    -- Общие данные для пинга и FPS
+    local Stats = game:GetService("Stats")
+    local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
+    local fps = 60
+    local fpsClock = 0
+    local fpsFrames = 0
+    
+    -- Подключаем подсчет FPS к рендер-циклу (независимо от основного чита)
+    keepConnection(RunService.RenderStepped:Connect(function(dt)
+        fpsClock = fpsClock + dt
+        fpsFrames = fpsFrames + 1
+        if fpsClock >= 0.5 then
+            fps = math.floor(fpsFrames / fpsClock + 0.5)
+            fpsClock = 0
+            fpsFrames = 0
+        end
+    end))
+
+    -- 1. ВЕРХНИЙ ВАТЕРМАРКС (Максимально вверх)
+    local wm = Instance.new("Frame")
+    wm.Name = "TWKS_Watermark"
+    wm.Parent = Gui
+    wm.AnchorPoint = Vector2.new(0.5, 0)
+    wm.Position = UDim2.new(0.5, 0, 0, 4) -- 4 пикселя от самого верха
+    wm.Size = UDim2.new(0, 290, 0, 28)
+    wm.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    wm.BackgroundTransparency = 0.2
+    wm.BorderSizePixel = 0
+    wm.ZIndex = 1000
+
+    local wmCorner = Instance.new("UICorner")
+    wmCorner.CornerRadius = UDim.new(0, 6)
+    wmCorner.Parent = wm
+
+    local wmStroke = Instance.new("UIStroke")
+    wmStroke.Color = Color3.fromRGB(40, 40, 40)
+    wmStroke.Thickness = 1
+    wmStroke.Parent = wm
+
+    local wmLayout = Instance.new("UIListLayout")
+    wmLayout.Parent = wm
+    wmLayout.FillDirection = Enum.FillDirection.Horizontal
+    wmLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    wmLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    wmLayout.Padding = UDim.new(0, 8)
+    wmLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local icon = Instance.new("ImageLabel")
+    icon.Parent = wm
+    icon.LayoutOrder = 1
+    icon.BackgroundTransparency = 1
+    icon.Size = UDim2.new(0, 16, 0, 16)
+    icon.Image = LOGO or "rbxassetid://103534451144540"
+    icon.ScaleType = Enum.ScaleType.Fit
+
+    local title = Instance.new("TextLabel")
+    title.Parent = wm
+    title.LayoutOrder = 2
+    title.BackgroundTransparency = 1
+    title.Size = UDim2.new(0, 45, 1, 0)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 11
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Text = "CLOUD"
+    title.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sep1 = Instance.new("Frame")
+    sep1.Parent = wm
+    sep1.LayoutOrder = 3
+    sep1.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    sep1.BorderSizePixel = 0
+    sep1.Size = UDim2.new(0, 1, 0.6, 0)
+
+    local pingLabel = Instance.new("TextLabel")
+    pingLabel.Parent = wm
+    pingLabel.LayoutOrder = 4
+    pingLabel.BackgroundTransparency = 1
+    pingLabel.Size = UDim2.new(0, 45, 1, 0)
+    pingLabel.Font = Enum.Font.GothamSemibold
+    pingLabel.TextSize = 11
+    pingLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+    pingLabel.Text = "0ms"
+    pingLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+    local sep2 = Instance.new("Frame")
+    sep2.Parent = wm
+    sep2.LayoutOrder = 5
+    sep2.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    sep2.BorderSizePixel = 0
+    sep2.Size = UDim2.new(0, 1, 0.6, 0)
+
+    local fpsLabel = Instance.new("TextLabel")
+    fpsLabel.Parent = wm
+    fpsLabel.LayoutOrder = 6
+    fpsLabel.BackgroundTransparency = 1
+    fpsLabel.Size = UDim2.new(0, 45, 1, 0)
+    fpsLabel.Font = Enum.Font.GothamSemibold
+    fpsLabel.TextSize = 11
+    fpsLabel.TextColor3 = Color3.fromRGB(0, 200, 255)
+    fpsLabel.Text = "60 FPS"
+    fpsLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+    -- 2. СЧЁТЧИК ИГРОКОВ (Чуть ниже, маленький)
+    local pc = Instance.new("Frame")
+    pc.Name = "TWKS_PlayerCounter"
+    pc.Parent = Gui
+    pc.AnchorPoint = Vector2.new(0.5, 0)
+    pc.Position = UDim2.new(0.5, 0, 0, 38) -- Сразу под ватермарксом
+    pc.Size = UDim2.new(0, 100, 0, 18)
+    pc.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    pc.BackgroundTransparency = 0.3
+    pc.BorderSizePixel = 0
+    pc.ZIndex = 999
+
+    local pcCorner = Instance.new("UICorner")
+    pcCorner.CornerRadius = UDim.new(0, 4)
+    pcCorner.Parent = pc
+
+    local pcStroke = Instance.new("UIStroke")
+    pcStroke.Color = Color3.fromRGB(40, 40, 40)
+    pcStroke.Thickness = 1
+    pcStroke.Parent = pc
+
+    local pcLabel = Instance.new("TextLabel")
+    pcLabel.Parent = pc
+    pcLabel.BackgroundTransparency = 1
+    pcLabel.Size = UDim2.new(1, 0, 1, 0)
+    pcLabel.Font = Enum.Font.GothamSemibold
+    pcLabel.TextSize = 10
+    pcLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    pcLabel.Text = "Players: 0"
+
+    -- 3. ЛОГИКА ОБНОВЛЕНИЯ
+    local function updateLabels()
+        -- Пинг
+        local success, pingValue = pcall(function() return pingItem:GetValue() end)
+        if success and pingValue then
+            pingLabel.Text = tostring(math.floor(pingValue)) .. "ms"
+            -- Красим пинг в зависимости от значения
+            if pingValue < 60 then pingLabel.TextColor3 = Color3.fromRGB(100, 255, 100) -- Зеленый
+            elseif pingValue < 120 then pingLabel.TextColor3 = Color3.fromRGB(255, 255, 100) -- Желтый
+            else pingLabel.TextColor3 = Color3.fromRGB(255, 100, 100) end -- Красный
+        else
+            pingLabel.Text = "?ms"
+            pingLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+        end
+        
+        -- FPS
+        fpsLabel.Text = tostring(fps) .. " FPS"
+        
+        -- Игроки (без LocalPlayer)
+        local count = 0
+        local lp = Players.LocalPlayer
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp then count = count + 1 end
+        end
+        pcLabel.Text = "Players: " .. tostring(count)
     end
-end)
--- ===== /TWKS WATERMARK =====
+
+    -- Первичный вызов и цикл обновления
+    updateLabels()
+    task.spawn(function()
+        while wm.Parent do
+            task.wait(1) -- Обновляем раз в секунду
+            if wm.Parent then
+                pcall(updateLabels)
+            end
+        end
+    end)
+end
+
+buildWatermarkV3()
+-- ===== /TWKS WATERMARK V3 =====
+
+
+-- ===== TWKS WATERMARK V3 =====
+-- Удаляем старые версии, если остались
+for _, n in ipairs({"TWKS_Watermark", "TWKS_PlayerCounter"}) do
+    local old = Gui:FindFirstChild(n)
+    if old then old:Destroy() end
+end
+
+local function buildWatermarkV3()
+    -- Общие данные для пинга и FPS
+    local Stats = game:GetService("Stats")
+    local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
+    local fps = 60
+    local fpsClock = 0
+    local fpsFrames = 0
+    
+    -- Подключаем подсчет FPS к рендер-циклу (независимо от основного чита)
+    keepConnection(RunService.RenderStepped:Connect(function(dt)
+        fpsClock = fpsClock + dt
+        fpsFrames = fpsFrames + 1
+        if fpsClock >= 0.5 then
+            fps = math.floor(fpsFrames / fpsClock + 0.5)
+            fpsClock = 0
+            fpsFrames = 0
+        end
+    end))
+
+    -- 1. ВЕРХНИЙ ВАТЕРМАРКС (Максимально вверх)
+    local wm = Instance.new("Frame")
+    wm.Name = "TWKS_Watermark"
+    wm.Parent = Gui
+    wm.AnchorPoint = Vector2.new(0.5, 0)
+    wm.Position = UDim2.new(0.5, 0, 0, 4) -- 4 пикселя от самого верха
+    wm.Size = UDim2.new(0, 290, 0, 28)
+    wm.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    wm.BackgroundTransparency = 0.2
+    wm.BorderSizePixel = 0
+    wm.ZIndex = 1000
+
+    local wmCorner = Instance.new("UICorner")
+    wmCorner.CornerRadius = UDim.new(0, 6)
+    wmCorner.Parent = wm
+
+    local wmStroke = Instance.new("UIStroke")
+    wmStroke.Color = Color3.fromRGB(40, 40, 40)
+    wmStroke.Thickness = 1
+    wmStroke.Parent = wm
+
+    local wmLayout = Instance.new("UIListLayout")
+    wmLayout.Parent = wm
+    wmLayout.FillDirection = Enum.FillDirection.Horizontal
+    wmLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    wmLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    wmLayout.Padding = UDim.new(0, 8)
+    wmLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local icon = Instance.new("ImageLabel")
+    icon.Parent = wm
+    icon.LayoutOrder = 1
+    icon.BackgroundTransparency = 1
+    icon.Size = UDim2.new(0, 16, 0, 16)
+    icon.Image = LOGO or "rbxassetid://103534451144540"
+    icon.ScaleType = Enum.ScaleType.Fit
+
+    local title = Instance.new("TextLabel")
+    title.Parent = wm
+    title.LayoutOrder = 2
+    title.BackgroundTransparency = 1
+    title.Size = UDim2.new(0, 45, 1, 0)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 11
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Text = "CLOUD"
+    title.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sep1 = Instance.new("Frame")
+    sep1.Parent = wm
+    sep1.LayoutOrder = 3
+    sep1.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    sep1.BorderSizePixel = 0
+    sep1.Size = UDim2.new(0, 1, 0.6, 0)
+
+    local pingLabel = Instance.new("TextLabel")
+    pingLabel.Parent = wm
+    pingLabel.LayoutOrder = 4
+    pingLabel.BackgroundTransparency = 1
+    pingLabel.Size = UDim2.new(0, 45, 1, 0)
+    pingLabel.Font = Enum.Font.GothamSemibold
+    pingLabel.TextSize = 11
+    pingLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+    pingLabel.Text = "0ms"
+    pingLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+    local sep2 = Instance.new("Frame")
+    sep2.Parent = wm
+    sep2.LayoutOrder = 5
+    sep2.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    sep2.BorderSizePixel = 0
+    sep2.Size = UDim2.new(0, 1, 0.6, 0)
+
+    local fpsLabel = Instance.new("TextLabel")
+    fpsLabel.Parent = wm
+    fpsLabel.LayoutOrder = 6
+    fpsLabel.BackgroundTransparency = 1
+    fpsLabel.Size = UDim2.new(0, 45, 1, 0)
+    fpsLabel.Font = Enum.Font.GothamSemibold
+    fpsLabel.TextSize = 11
+    fpsLabel.TextColor3 = Color3.fromRGB(0, 200, 255)
+    fpsLabel.Text = "60 FPS"
+    fpsLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+    -- 2. СЧЁТЧИК ИГРОКОВ (Чуть ниже, маленький)
+    local pc = Instance.new("Frame")
+    pc.Name = "TWKS_PlayerCounter"
+    pc.Parent = Gui
+    pc.AnchorPoint = Vector2.new(0.5, 0)
+    pc.Position = UDim2.new(0.5, 0, 0, 38) -- Сразу под ватермарксом
+    pc.Size = UDim2.new(0, 100, 0, 18)
+    pc.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+    pc.BackgroundTransparency = 0.3
+    pc.BorderSizePixel = 0
+    pc.ZIndex = 999
+
+    local pcCorner = Instance.new("UICorner")
+    pcCorner.CornerRadius = UDim.new(0, 4)
+    pcCorner.Parent = pc
+
+    local pcStroke = Instance.new("UIStroke")
+    pcStroke.Color = Color3.fromRGB(40, 40, 40)
+    pcStroke.Thickness = 1
+    pcStroke.Parent = pc
+
+    local pcLabel = Instance.new("TextLabel")
+    pcLabel.Parent = pc
+    pcLabel.BackgroundTransparency = 1
+    pcLabel.Size = UDim2.new(1, 0, 1, 0)
+    pcLabel.Font = Enum.Font.GothamSemibold
+    pcLabel.TextSize = 10
+    pcLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    pcLabel.Text = "Players: 0"
+
+    -- 3. ЛОГИКА ОБНОВЛЕНИЯ
+    local function updateLabels()
+        -- Пинг
+        local success, pingValue = pcall(function() return pingItem:GetValue() end)
+        if success and pingValue then
+            pingLabel.Text = tostring(math.floor(pingValue)) .. "ms"
+            -- Красим пинг в зависимости от значения
+            if pingValue < 60 then pingLabel.TextColor3 = Color3.fromRGB(100, 255, 100) -- Зеленый
+            elseif pingValue < 120 then pingLabel.TextColor3 = Color3.fromRGB(255, 255, 100) -- Желтый
+            else pingLabel.TextColor3 = Color3.fromRGB(255, 100, 100) end -- Красный
+        else
+            pingLabel.Text = "?ms"
+            pingLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+        end
+        
+        -- FPS
+        fpsLabel.Text = tostring(fps) .. " FPS"
+        
+        -- Игроки (без LocalPlayer)
+        local count = 0
+        local lp = Players.LocalPlayer
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp then count = count + 1 end
+        end
+        pcLabel.Text = "Players: " .. tostring(count)
+    end
+
+    -- Первичный вызов и цикл обновления
+    updateLabels()
+    task.spawn(function()
+        while wm.Parent do
+            task.wait(1) -- Обновляем раз в секунду
+            if wm.Parent then
+                pcall(updateLabels)
+            end
+        end
+    end)
+end
+
+buildWatermarkV3()
+-- ===== /TWKS WATERMARK V3 =====
 
 local drag, dS, sP
 TopBar.InputBegan:Connect(function(i)
